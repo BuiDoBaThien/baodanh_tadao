@@ -29,6 +29,7 @@ export function createScheduler({ db, service, log = console }) {
     // Buổi lặp lại vừa tạo nhưng chưa đăng (hoặc lần đăng trước bị lỗi).
     if (!event.messageId) {
       if (now / 1000 >= event.start) return db.updateEvent(event.id, { status: 'cancelled' });
+      if (event.postAt && now / 1000 < event.postAt) return undefined; // chưa tới giờ mở báo danh
       if ((retryAt.get(event.id) ?? 0) > now) return undefined;
       retryAt.set(event.id, now + RETRY_MS);
       await service.post(event.id);

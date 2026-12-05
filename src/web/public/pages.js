@@ -12,7 +12,7 @@ function eventCard(e) {
   const card = h('a.event', { href: `#/e/${e.id}` },
     h('div.date', {}, h('span.small.muted', {}, part(e.start, { weekday: 'short' })), h('b', {}, part(e.start, { day: '2-digit' })), h('span.small.muted', {}, part(e.start, { month: 'short' }))),
     h('div.mid', {}, h('h3', {}, rich(e.title)), h('div.small.muted', {}, `${clock(e.start)} · ${relative(e.start)} · ${channelName(e.channelId)}`),
-      h('div.row', {}, phaseTag(e.phase), e.mine && h('span.tag', {}, '✓ Bạn đã báo danh'), e.seriesId && h('span.tag.off', {}, 'Lịch lặp'), !e.link && e.phase === 'open' && h('span.tag.warn', {}, 'Đang chờ đăng'))),
+      h('div.row', {}, phaseTag(e.phase), e.mine && h('span.tag', {}, '✓ Bạn đã báo danh'), e.seriesId && h('span.tag.off', {}, 'Lịch lặp'), !e.link && e.phase === 'open' && h('span.tag.warn', {}, e.postAt ? `Mở báo danh ${clock(e.postAt)} ${shortDay(e.postAt)}` : 'Đang chờ đăng'))),
     h('div.count', {}, h('b', {}, count(e)), h('div.small.muted', {}, e.waiting ? `${e.waiting} đang chờ` : 'người tham gia')));
   card.style.borderLeftColor = e.color;
   return h('li', {}, card);
@@ -185,6 +185,11 @@ export async function detailPage(id) {
 
   const actions = S.admin ? h('div.actions', {},
     live && h('a.btn.primary', { href: `#/e/${id}/edit` }, 'Sửa sự kiện'),
+    live && !e.posted && h('button.btn', {
+      onclick: async () => {
+        if (await ask({ title: 'Đăng ngay?', text: `Bot sẽ đăng tin và mở báo danh ngay bây giờ tại ${channelName(e.channelId)}, không chờ tới giờ hẹn.`, ok: 'Đăng ngay' })) run(() => api('POST', `/events/${id}/post`, {}), 'Đã đăng lên Discord.');
+      },
+    }, 'Đăng ngay'),
     live && h('button.btn', { onclick: () => addMember(e) }, 'Thêm người'),
     live && h('button.btn', {
       disabled: !e.going,
@@ -209,6 +214,8 @@ export async function detailPage(id) {
 
   const top = h('section.panel.hero', {},
     h('div.metas', {}, icon('🚩', 'Trưởng nhóm', e.leaderName), icon('#', 'Kênh', channelName(e.channelId)), icon('👥', 'Số người', `${count(e)}${e.waiting ? ` · ${e.waiting} chờ` : ''}`),
+      !e.posted && icon('📢', 'Mở báo danh', e.postAt ? `Bot sẽ đăng tin lúc ${clock(e.postAt)} ${shortDay(e.postAt)}` : 'Đang chờ đăng'),
+      icon('🔒', 'Khoá báo danh', e.closeMin ? `${clock(e.start - e.closeMin * 60)} ${shortDay(e.start - e.closeMin * 60)}` : 'Khi sự kiện bắt đầu'),
       icon('🔔', 'Nhắc người báo danh', remindText(e.reminders)), icon('🛡️', 'Ai được báo danh', mentions(e.allowedRoles, 'Tất cả')), e.deniedRoles.length ? icon('🚫', 'Không được báo danh', mentions(e.deniedRoles, '')) : null,
       e.discordEvent && icon('📅', 'Sự kiện Discord', 'Có ở mục Sự kiện của Discord')),
     h('div.when', {}, h('div.big', {}, longDay(e.start)), h('div.big', {}, clock(e.start)), h('div.row.center', {}, phaseTag(e.phase), h('span.muted', {}, relative(e.start))), e.link && h('a.small', { href: e.link, target: '_blank', rel: 'noopener' }, 'Mở trong Discord')),

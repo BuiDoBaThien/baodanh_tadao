@@ -6,7 +6,6 @@ import { btn, clean, row, select } from './common.js';
 
 const BLANK = '​';
 const NOTICE = {
-  locked: '🔒 **Đã khoá sổ** · vẫn báo trễ hoặc báo vắng được',
   started: '▶️ **Đang diễn ra**',
   ended: '🏁 **Đã kết thúc**',
 };
@@ -63,16 +62,14 @@ export function eventEmbed(event, signups, { webUrl = null } = {}) {
     { name: BLANK, value: `👥 **${roster.main.length}${total}** báo danh${extra ? ` (+${extra} dự bị)` : ''}\n🕒 <t:${event.start}:t>`, inline: true },
     { name: BLANK, value: `${busy ? `${busy.status.emoji ?? '🚫'} **${busy.list.length}** báo bận` : '🚫 **0** báo bận'}\n⏳ <t:${event.start}:R>${event.closeMin && phase === 'open' ? `\n🔒 khoá <t:${event.start - event.closeMin * 60}:R>` : ''}`, inline: true },
   ];
-  const links = [`[Google Lịch](${calendarUrl(event)})`];
-  if (webUrl && event.id) links.unshift(`[Xem trên web](${webUrl}/#/g/${event.guildId}/e/${event.id})`);
+  const links = webUrl && event.id ? [{ name: BLANK, value: `[Xem trên web](${webUrl}/#/g/${event.guildId}/e/${event.id})` }] : [];
   const description = [event.description, NOTICE[phase]].filter(Boolean).join('\n\n');
 
   for (let cap = 1000, withEmoji = true; ;) {
     const embed = new EmbedBuilder().setColor(phase === 'ended' ? 0x747f8d : Number.parseInt(event.color.slice(1), 16)).setTitle(event.title)
-      .addFields([...head, ...rosterFields(event, roster, cap, withEmoji), { name: BLANK, value: links.join(' | ') }]);
+      .addFields([...head, ...rosterFields(event, roster, cap, withEmoji), ...links]);
     if (description) embed.setDescription(description);
     if (event.image) embed.setImage(event.image);
-    if (event.id) embed.setFooter({ text: `Mã ${event.id}` });
     if (embed.length <= 5900 || cap <= 100) return embed;
     if (withEmoji) withEmoji = false;
     else cap -= 100;

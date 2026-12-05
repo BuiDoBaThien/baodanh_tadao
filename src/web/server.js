@@ -223,7 +223,8 @@ export function startWeb(ctx, { port, host, url, clientSecret, fetchFn }) {
     return {
       id: event.id, title: event.title, start: event.start, duration: event.duration, closed: event.closed, reminders: event.reminders, color: event.color,
       phase: event.status === 'cancelled' ? 'cancelled' : phaseOf(event), channelId: event.channelId, leaderName: event.leaderName ?? event.creatorName, creatorName: event.creatorName,
-      link: /^\d+$/.test(event.messageId ?? '') ? service.link(event) : null, seriesId: event.seriesId, ...fromUnix(event.start, me.tz),
+      link: /^\d+$/.test(event.messageId ?? '') ? service.link(event) : null, posted: Boolean(event.messageId), postAt: event.postAt,
+      ...(event.postAt ? { openDate: fromUnix(event.postAt, me.tz).date, openTime: fromUnix(event.postAt, me.tz).time } : {}), seriesId: event.seriesId, ...fromUnix(event.start, me.tz),
       going: r.main.length, waiting: r.wait.length, bench: r.bench.length, mine: mine?.status ?? null,
       total: event.roles.length && event.roles.every((x) => x.limit) ? event.roles.reduce((n, x) => n + x.limit, 0) : 0,
     };
@@ -375,8 +376,8 @@ export function startWeb(ctx, { port, host, url, clientSecret, fetchFn }) {
       const problem = await checkChannel(ctx, me.guild, me.member, draft);
       if (problem) fail(400, problem);
       try {
-        const posted = await createAndPost(ctx, { ...draft, ...repeat, guildId: me.guild.id, creatorId: me.member.id, creatorName: me.member.displayName }, read.start);
-        return { id: posted.id };
+        const made = await createAndPost(ctx, { ...draft, ...repeat, guildId: me.guild.id, creatorId: me.member.id, creatorName: me.member.displayName }, read.start, read.postAt);
+        return { id: made.event.id, scheduled: made.scheduled, postAt: made.event.postAt };
       } catch (e) {
         log.error('Đăng sự kiện từ web lỗi:', e.message);
         return fail(502, `Discord không cho đăng: ${e.message.slice(0, 200)}`);
@@ -394,13 +395,26 @@ export function startWeb(ctx, { port, host, url, clientSecret, fetchFn }) {
         if (problem) fail(400, problem);
       }
       const event = getEvent(me, id, OPEN); // có thể đã đổi trong lúc chờ kiểm tra
-      const { errors, draft, start } = read(event);
+      const { errors, draft, start, postAt } = read(event);
       reject(errors);
+      // Chưa đăng thì đổi được giờ mở báo danh.
+      if (!event.messageId) db.updateEvent(event.id, { postAt });
       return { moved: saveEdit(ctx, event, { ...draft, ...leader }, start), timeChanged: start !== event.start };
     }],
 
     ['DELETE', /^\/api\/events\/(\d+)$/, async (me, [id]) => ({ messageLeft: await service.removeEvent(getEvent(me, id)) })],
 
+    ['POST', /^\/api\/events\/(\d+)\/post$/, async (me, [id]) => {
+      const event = getEvent(me, id, OPEN);
+      if (event.messageId) fail(409, 'Sự kiện này đã được đăng.');
+      db.updateEvent(event.id, { messageId: 'posting' });
+      try {
+        await service.post(event.id);
+      } catch (e) {
+        db.updateEvent(event.id, { messageId: null });
+        fail(502, `Discord không cho đăng: ${e.message.slice(0, 200)}`);
+      }
+    }],
     ['POST', /^\/api\/events\/(\d+)\/lock$/, (me, [id], body) => {
       const event = getEvent(me, id, OPEN);
       db.updateEvent(event.id, { closed: body.closed === true });

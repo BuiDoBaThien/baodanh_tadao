@@ -2,7 +2,7 @@ import { fixEmojis } from '../core/emoji.js';
 import { newId, parseRoles, takeEmoji } from '../core/roles.js';
 import { MAX_STATUSES, STATUS } from '../core/status.js';
 import { toUnix } from '../core/time.js';
-import { DEFAULT_COLOR } from '../publish.js';
+import { DEFAULT_COLOR, timeProblem } from '../publish.js';
 import { MAX_CLOSE, MAX_DURATION, REMINDERS } from '../ui/draft.js';
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -72,8 +72,16 @@ export function readEvent(body, { tz, guild, old = null, now = Date.now() }) {
   const image = text(body.image) || null;
   if (image && (image.length > 400 || !/^https:\/\/\S+$/.test(image) || !URL.canParse(image))) errors.push('Ảnh phải là đường dẫn https://.');
   const voice = guild.channels.cache.get(body.voiceId);
+  // Mở báo danh: bỏ trống hoặc giờ đã qua = đăng ngay.
+  let postAt = body.openDate ? validDay(body.openDate, body.openTime, tz) : null;
+  if (body.openDate && !postAt) errors.push('Ngày giờ mở báo danh không hợp lệ.');
+  if (postAt && postAt * 1000 <= now) postAt = null;
+  if (start && closeMin !== null) {
+    const problem = timeProblem(start, closeMin, postAt, now);
+    if (problem) errors.push(problem);
+  }
   return {
-    errors, start,
+    errors, start, postAt,
     draft: {
       title, description, roles, statuses, channelId, pingRole: guild.roles.cache.has(body.pingRole) ? body.pingRole : null,
       reminders: readReminders(body.reminders), closeMin, duration, thread: body.thread === true, color: color.toLowerCase(), image,

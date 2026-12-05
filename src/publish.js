@@ -38,27 +38,43 @@ export async function checkChannel(ctx, guild, member, draft) {
 }
 
 /** Tạo bản ghi sự kiện (chưa đăng). messageId null nghĩa là bộ lịch sẽ tự đăng. */
-export function insertEvent(db, source, { start, messageId = null, seriesId = null }) {
+export function insertEvent(db, source, { start, messageId = null, seriesId = null, postAt = null }) {
   const event = {
     ...eventFields(source), guildId: source.guildId, start, creatorId: source.creatorId, creatorName: source.creatorName,
-    status: 'open', closed: false, scheduledId: null, seriesId, messageId,
+    status: 'open', closed: false, scheduledId: null, seriesId, messageId, postAt,
   };
   return db.createEvent({ ...event, sent: pastReminders(event) });
 }
 
-/** Tạo và đăng sự kiện, kèm lịch lặp nếu có. Nếu Discord từ chối thì không để lại gì và ném lỗi. */
-export async function createAndPost({ db, service }, draft, start) {
+/** Lúc mở báo danh (bot đăng tin). null = đăng ngay khi bấm Đăng. */
+export const openTime = (draft, start) => draft.openAt ?? (draft.openAhead ? start - draft.openAhead * 60 : null);
+
+/** Lỗi về thứ tự các mốc thời gian, hoặc null. */
+export function timeProblem(start, closeMin, postAt, now = Date.now()) {
+  if (postAt && postAt * 1000 > now && postAt >= start - closeMin * 60) return 'Giờ mở báo danh phải trước giờ khoá báo danh.';
+  return null;
+}
+
+/**
+ * Tạo sự kiện, kèm lịch lặp nếu có. Đến giờ mở báo danh (postAt) mới đăng tin nhắn và tạo sự kiện Discord;
+ * không hẹn giờ thì đăng ngay. Nếu Discord từ chối thì không để lại gì và ném lỗi.
+ * @returns {Promise<{event: object, scheduled: boolean}>}
+ */
+export async function createAndPost({ db, service }, draft, start, postAt = null) {
+  const later = postAt && postAt * 1000 > Date.now();
   let series = null;
   if (draft.everyDays) {
+    const ahead = draft.ahead ?? (later ? Math.round((start - postAt) / 60) : null) ?? draft.openAhead ?? defaultAhead(draft.everyDays, draft.duration);
     series = db.createSeries({
       ...eventFields(draft), guildId: draft.guildId, creatorId: draft.creatorId, creatorName: draft.creatorName, active: true,
-      everyDays: draft.everyDays, ahead: draft.ahead ?? defaultAhead(draft.everyDays, draft.duration),
+      everyDays: draft.everyDays, ahead: Math.min(ahead, draft.everyDays * 1440),
       start: nextStart(start, draft.everyDays, db.settings(draft.guildId).tz, start * 1000),
     });
   }
+  if (later) return { event: insertEvent(db, draft, { start, postAt, seriesId: series?.id ?? null }), scheduled: true };
   const saved = insertEvent(db, draft, { start, messageId: 'posting', seriesId: series?.id ?? null });
   try {
-    return await service.post(saved.id);
+    return { event: await service.post(saved.id), scheduled: false };
   } catch (e) {
     db.deleteEvent(saved.id);
     if (series) db.deleteSeries(series.id);

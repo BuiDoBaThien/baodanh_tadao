@@ -2,8 +2,8 @@ import { ChannelType, MessageFlags } from 'discord.js';
 import { formatRoles, keepRoleIds, newId, parseRoles } from '../core/roles.js';
 import { fixEmojis } from '../core/emoji.js';
 import { allTemplates, templateRoles } from '../core/templates.js';
-import { fromUnix, minutesText, parseDuration, parseWhen, stripAccents } from '../core/time.js';
-import { blankEvent, checkChannel, createAndPost, eventFields, saveEdit } from '../publish.js';
+import { fromUnix, minutesText, parseDuration, parseWhen, stripAccents, toUnix } from '../core/time.js';
+import { blankEvent, checkChannel, createAndPost, eventFields, openTime, saveEdit } from '../publish.js';
 import { modal, replace, secret } from '../ui/common.js';
 import { MAX_CLOSE, MAX_DURATION, draftPanel, draftStart, missing } from '../ui/draft.js';
 
@@ -74,15 +74,18 @@ async function publish(ctx, i, draft) {
   const problem = await checkChannel(ctx, i.guild, i.member, draft);
   if (problem) return i.editReply(draftPanel(db, draft, `⚠️ ${problem}`));
   if (!db.takeDraft(draft.id)) return;
-  let posted;
+  let made;
+  const start = draftStart(draft, tz);
   try {
-    posted = await createAndPost(ctx, draft, draftStart(draft, tz));
+    made = await createAndPost(ctx, draft, start, openTime(draft, start));
   } catch (e) {
     ctx.log.error('Đăng sự kiện lỗi:', e);
     db.saveDraft(draft);
     return i.editReply(draftPanel(db, draft, `⚠️ Discord không cho đăng (${e.message.slice(0, 200)}). Bản nháp vẫn còn, bạn sửa rồi thử lại nhé.`));
   }
-  return i.editReply(replace(`✅ Đã đăng sự kiện: ${service.link(posted)}${draft.everyDays ? '\n🔁 Buổi tiếp theo sẽ tự được đăng sau khi buổi này kết thúc.' : ''}`));
+  const repeat = draft.everyDays ? '\n🔁 Các buổi sau sẽ tự được đăng theo lịch lặp.' : '';
+  if (made.scheduled) return i.editReply(replace(`⏰ Đã hẹn: bot sẽ đăng tin và mở báo danh lúc <t:${made.event.postAt}:f> (<t:${made.event.postAt}:R>) ở <#${draft.channelId}>.${repeat}`));
+  return i.editReply(replace(`✅ Đã đăng sự kiện: ${service.link(made.event)}${repeat}`));
 }
 
 const rolesModal = (draft, blank = false) => modal(`d:roles:${draft.id}`, 'Vai trò & số lượng', [{
@@ -127,6 +130,13 @@ export async function handleDraft(ctx, i, [action, draftId, arg]) {
       if (min === null) return save({}, `⚠️ Chưa hiểu “${text.slice(0, 40)}”. Ghi kèm đơn vị, ví dụ: \`45 phút\`, \`5 giờ\`, \`1h30\`, \`2 ngày\`.`);
       if (min < lo || min > hi) return save({}, `⚠️ ${action === 'close' ? 'Khoá sổ' : 'Thời lượng'} phải từ ${minutesText(lo)} đến ${minutesText(hi)}.`);
       return save({ [key]: min });
+    }
+    if (action === 'open') {
+      const when = parseWhen(get('when'), tz);
+      if (!when) return save({}, `⚠️ Chưa hiểu “${get('when').slice(0, 50)}”. Thử: \`14h\`, \`thứ 2 14:00\`, \`25/12 9h sáng\`.`);
+      const at = toUnix(when.date, when.time, tz);
+      if (at * 1000 <= Date.now()) return save({ openAt: null, openAhead: null }, '⚡ Giờ đó đã qua, bot sẽ mở báo danh ngay khi bấm Đăng.');
+      return save({ openAt: at, openAhead: null });
     }
     if (action === 'when') {
       const when = parseWhen(get('when'), tz, { date: draft.date });
@@ -177,6 +187,16 @@ export async function handleDraft(ctx, i, [action, draftId, arg]) {
     case 'dev': return save({ discordEvent: !draft.discordEvent });
     case 'thread': return save({ thread: !draft.thread });
     case 'page': return save({ page: arg });
+    case 'open': {
+      const v = i.values[0];
+      if (v === 'custom') {
+        return i.showModal(modal(`d:open:${draft.id}`, 'Mở báo danh lúc nào?', [
+          { id: 'when', label: 'Ngày giờ mở báo danh (bot đăng tin)', hint: 'Ví dụ: 14h · thứ 2 14:00 · 25/12 9h sáng', placeholder: 'chủ nhật 14h', max: 60 },
+        ]));
+      }
+      if (v === 'keep') return save({});
+      return save(v === 'now' ? { openAt: null, openAhead: null } : { openAt: null, openAhead: Number(v) });
+    }
     case 'go': return publish(ctx, i, draft);
     case 'cancel':
       db.takeDraft(draft.id);

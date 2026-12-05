@@ -78,6 +78,7 @@ export function createService({ db, client, log = console, hasMemberIntent = () 
         return;
       }
       if (event.start * 1000 <= Date.now()) return; // Discord không cho tạo/sửa sự kiện đã bắt đầu
+      if (!/^\d+$/.test(event.messageId ?? '')) return; // chưa tới giờ mở báo danh: tạo khi đăng tin
       const data = {
         name: noCustomEmoji(event.title).slice(0, 100) || 'Sự kiện',
         description: `${noCustomEmoji(event.description).slice(0, 850)}\n\nBáo danh: ${link(event)}`.trim(),

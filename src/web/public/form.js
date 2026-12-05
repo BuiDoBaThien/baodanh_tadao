@@ -1,4 +1,4 @@
-import { addDays, api, app, ask, channelName, checks, emojiField, emojiFor, field, go, group, h, isoLabel, minutes, option, pickMember, reminderChecks, repeatText, rich, roleChecks, submitForm, toast, typed } from './util.js';
+import { addDays, today, api, app, ask, channelName, checks, emojiField, emojiFor, field, go, group, h, minutes, option, pickMember, reminderChecks, repeatText, rich, roleChecks, submitForm, toast, typed } from './util.js';
 
 /** Các dòng thêm/xoá/đổi thứ tự được. make(data) trả về { cells, read }. */
 function rowsEditor({ initial, make, max, addLabel, className }) {
@@ -53,15 +53,99 @@ function statusEditor(initial) {
 }
 
 const pad = (n) => String(n).padStart(2, '0');
-const part = (h) => (h < 5 ? 'đêm' : h < 11 ? 'sáng' : h < 13 ? 'trưa' : h < 18 ? 'chiều' : 'tối');
-/** Chọn giờ bằng hai danh sách (giờ 00–23, phút cách 5), không phải gõ tay. */
-function timePicker(value, label) {
-  const [hh = '20', mm = '00'] = (value || '').split(':');
-  const hourSel = h('select', { 'aria-label': `${label}: giờ` }, Array.from({ length: 24 }, (_, n) => option(pad(n), `${pad(n)} giờ (${part(n)})`, hh)));
-  const mins = Array.from({ length: 12 }, (_, n) => pad(n * 5));
-  if (!mins.includes(mm)) mins.push(mm), mins.sort();
-  const minSel = h('select', { 'aria-label': `${label}: phút` }, mins.map((m) => option(m, `${m} phút`, mm)));
-  return { el: h('div.pair', {}, hourSel, minSel), read: () => `${hourSel.value}:${minSel.value}` };
+const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+/** Phút tính từ mốc chung, đủ để so sánh hai ngày giờ cùng múi giờ. */
+const toMin = (v) => (v ? Date.parse(`${v.date}T${v.time}:00Z`) / 60000 : null);
+export function dtText(v) {
+  if (!v) return '';
+  const d = new Date(`${v.date}T00:00:00Z`);
+  return `${WEEKDAYS[d.getUTCDay()]}, ${v.date.slice(8)}/${v.date.slice(5, 7)}/${v.date.slice(0, 4)} · ${v.time}`;
+}
+
+/** Hộp chọn: lịch tháng bên trái, cột giờ và cột phút bên phải. Trả về { date, time } hoặc null nếu huỷ. */
+function pickDateTime({ title, value, fallbackTime = '20:00' }) {
+  return new Promise((done) => {
+    const first = today();
+    let date = value?.date ?? null;
+    let [hh, mm] = (value?.time ?? fallbackTime).split(':');
+    let view = (date ?? first).slice(0, 7);
+    let result = null;
+    const summary = h('p.dtsum', { 'aria-live': 'polite' });
+    const cal = h('div.cal7');
+    const head = h('div.calhead');
+    const save = h('button.btn.primary', { type: 'button', onclick: () => { result = { date, time: `${hh}:${mm}` }; dlg.close(); } }, 'Lưu');
+    const show = () => {
+      summary.textContent = date ? dtText({ date, time: `${hh}:${mm}` }) : 'Chọn một ngày trong lịch';
+      save.disabled = !date;
+    };
+    const drawCal = () => {
+      const [y, m] = view.split('-').map(Number);
+      const firstDay = `${view}-01`;
+      const lead = (new Date(`${firstDay}T00:00:00Z`).getUTCDay() + 6) % 7;
+      const start = addDays(firstDay, -lead);
+      const month = new Intl.DateTimeFormat('vi-VN', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${firstDay}T00:00:00Z`));
+      const move = (n) => { view = addDays(`${view}-15`, n * 30).slice(0, 7); drawCal(); };
+      head.replaceChildren(
+        h('button.x', { type: 'button', 'aria-label': 'Tháng trước', onclick: () => move(-1) }, '‹'),
+        h('b', {}, month[0].toUpperCase() + month.slice(1)),
+        h('button.x', { type: 'button', 'aria-label': 'Tháng sau', onclick: () => move(1) }, '›'));
+      cal.replaceChildren(...['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => h('span.dow7', {}, d)),
+        ...Array.from({ length: 42 }, (_, i) => {
+          const iso = addDays(start, i);
+          const past = iso < first;
+          return h(`button.day7${iso.slice(0, 7) === view ? '' : '.other'}${iso === first ? '.now' : ''}${iso === date ? '.on' : ''}`, {
+            type: 'button', disabled: past, 'aria-pressed': String(iso === date), 'aria-label': dtText({ date: iso, time: '' }).replace(' · ', ''),
+            onclick: () => { date = iso; if (iso.slice(0, 7) !== view) view = iso.slice(0, 7); drawCal(); show(); },
+          }, String(Number(iso.slice(8))));
+        }));
+      void y; void m;
+    };
+    const wheel = (count, chosen, label, pick) => {
+      const box = h('div.wheel', { role: 'listbox', 'aria-label': label });
+      const items = Array.from({ length: count }, (_, n) => h(`button${pad(n) === chosen ? '.on' : ''}`, {
+        type: 'button', role: 'option', 'aria-selected': String(pad(n) === chosen),
+        onclick: (ev) => {
+          for (const b of box.children) { b.classList.remove('on'); b.setAttribute('aria-selected', 'false'); }
+          ev.currentTarget.classList.add('on');
+          ev.currentTarget.setAttribute('aria-selected', 'true');
+          pick(pad(n));
+          show();
+        },
+      }, pad(n)));
+      box.append(...items);
+      return box;
+    };
+    const hours = wheel(24, hh, 'Giờ', (v) => { hh = v; });
+    const mins = wheel(60, mm, 'Phút', (v) => { mm = v; });
+    const dlg = h('dialog.dtdlg', { onclose: () => { dlg.remove(); done(result); } },
+      h('div.stack', {}, h('h2', {}, title), summary,
+        h('div.dtbody', {}, h('div', {}, head, cal), h('div.wheels', {}, h('div', {}, h('span.small.muted', {}, 'Giờ'), hours), h('div', {}, h('span.small.muted', {}, 'Phút'), mins))),
+        h('div.row.end', {}, h('button.btn', { type: 'button', onclick: () => dlg.close() }, 'Huỷ'), save)));
+    drawCal();
+    show();
+    document.body.append(dlg);
+    dlg.showModal();
+    for (const w of [hours, mins]) w.querySelector('.on')?.scrollIntoView({ block: 'center' });
+  });
+}
+
+/** Nút hiện ngày giờ đã chọn, bấm để mở hộp chọn. */
+function dateTimeField({ title, value, empty = 'Bấm để chọn ngày giờ', fallbackTime }) {
+  let current = value?.date ? value : null;
+  const label = h('span');
+  const b = h('button.btn.dtbtn', {
+    type: 'button',
+    onclick: async () => {
+      const v = await pickDateTime({ title, value: current, fallbackTime });
+      if (!v) return;
+      current = v;
+      draw();
+      b.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+  }, '📅 ', label);
+  const draw = () => { label.textContent = current ? dtText(current) : empty; b.classList.toggle('unset', !current); };
+  draw();
+  return { el: b, read: () => current };
 }
 
 /** Danh sách mốc + "Tự nhập": số và đơn vị (phút/giờ/ngày). */
@@ -102,16 +186,21 @@ export async function formPage(mode, id) {
   const image = h('input', { type: 'url', value: d.image ?? '', placeholder: 'https://…', maxLength: 400 });
   let leader = d.leaderId ? { id: d.leaderId, name: d.leaderName } : { id: S.user.id, name: S.user.name };
   const leaderName = h('b', {}, leader.name);
-  const date = h('input', { type: 'date', required: true, value: keepDate ? d.date : '' });
-  const at = timePicker(d.time, 'Giờ bắt đầu');
-  const readout = h('p.small.muted', { 'aria-live': 'polite' });
+  const startAt = dateTimeField({ title: series ? 'Buổi tiếp theo bắt đầu lúc' : 'Sự kiện bắt đầu lúc', value: keepDate ? { date: d.date, time: d.time } : null, fallbackTime: d.time });
+  const posted = edit && src.posted;
+  // Mở báo danh: lúc bot đăng tin nhắn và tạo sự kiện Discord.
+  const openInit = series ? { date: d.postDate, time: d.postTime } : d.openDate ? { date: d.openDate, time: d.openTime } : null;
+  const openMode = h('select', { disabled: posted, 'aria-label': 'Cách mở báo danh' },
+    !series && option('now', 'Ngay khi bấm Đăng', openInit ? '' : 'now'), option('at', 'Hẹn ngày giờ…', openInit || series ? 'at' : ''));
+  const openAt = dateTimeField({ title: 'Mở báo danh (bot đăng tin) lúc', value: openInit, fallbackTime: '14:00' });
+  const timeline = h('ol.timeline', { 'aria-live': 'polite' });
   const roles = roleEditor(d.roles);
   const statuses = statusEditor(d.statuses);
   const channel = h('select', { required: true, disabled: edit }, option('', 'Chọn kênh…', d.channelId), S.channels.map((c) => option(c.id, `#${c.name}`, d.channelId ?? (S.channels.length === 1 ? c.id : null))));
   if (edit && !S.channels.some((c) => c.id === d.channelId)) channel.append(option(d.channelId, channelName(d.channelId), d.channelId));
   const ping = h('select', {}, option('', 'Không gọi ai', d.pingRole), S.roles.map((r) => option(r.id, r.name, d.pingRole)));
   const reminders = reminderChecks(d.reminders);
-  const close = durationPicker(S.closes, d.closeMin, (m) => (m ? `Trước ${minutes(m)}` : 'Khi sự kiện bắt đầu'), { min: 0, max: S.maxClose });
+  const close = durationPicker(S.closes, d.closeMin, (m) => (m ? `Trước giờ bắt đầu ${minutes(m)}` : 'Khi sự kiện bắt đầu'), { min: 0, max: S.maxClose });
   const duration = durationPicker(S.durations, d.duration, minutes, { min: 10, max: S.maxDuration });
   const allowed = roleChecks(d.allowedRoles);
   const denied = roleChecks(d.deniedRoles);
@@ -120,9 +209,7 @@ export async function formPage(mode, id) {
   const voice = h('select', {}, option('', 'Dẫn tới tin nhắn báo danh', d.voiceId), S.voices.map((c) => option(c.id, `🔊 ${c.name}`, d.voiceId)));
   const every = h('input', { type: 'number', min: 1, max: 60, value: d.everyDays || 7, required: true });
   const repeatOn = h('input', { type: 'checkbox', checked: series });
-  const aheadSel = h('select', {}, option('', 'Ngay khi buổi trước kết thúc', ''), [1, 2, 3, 4, 5, 6, 7].map((n) => option(n * 1440, `Trước giờ bắt đầu ${n} ngày`, '')));
-  const postDate = h('input', { type: 'date', required: series, value: mode === 'series-edit' ? d.postDate : '' });
-  const postAt = timePicker(mode === 'series-edit' ? d.postTime : '14:00', 'Giờ đăng');
+  const aheadSel = h('select', {}, option('', 'Như buổi đầu (hoặc khi buổi trước kết thúc)', ''), [1, 2, 3, 4, 5, 6, 7].map((n) => option(n * 1440, `Trước giờ bắt đầu ${n} ngày`, '')));
   const active = h('input', { type: 'checkbox', checked: d.active !== false });
 
   const listSel = h('div.tpls', {}, [{ id: 'custom', name: 'Tự tạo', emoji: '✏️', hint: 'Bắt đầu trống, tự thêm vai trò', roles: [{}, {}, {}] }, ...S.templates].map((t) => h('button.tpl', {
@@ -150,20 +237,37 @@ export async function formPage(mode, id) {
     const list = roles.read().filter((r) => r.name.trim());
     preview.replaceChildren(
       h('b.ptitle', {}, rich(title.value || 'Tên sự kiện')), h('p.desc', {}, rich(desc.value)),
-      h('div.pgrid', {}, h('span', {}, `🚩 ${leader.name}`), h('span', {}, '👥 0'), h('span', {}, `🕒 ${at.read()}`)),
+      h('div.pgrid', {}, h('span', {}, `🚩 ${leader.name}`), h('span', {}, '👥 0 báo danh'), h('span', {}, `🕒 ${startAt.read()?.time ?? '--:--'}`)),
       h('div.pgrid', {}, list.map((r) => h('span', {}, rich(r.emoji), ' ', h('u', {}, r.name), ` (0${r.limit ? `/${r.limit}` : ''})`))),
       h('div.pselect', {}, 'Chọn phái / vai trò để báo danh ▾'),
       h('div.row', {}, statuses.read().filter((s) => s.label.trim()).map((s) => h('span.pbtn', {}, rich(s.emoji), ` ${s.label}`))),
     );
-    readout.textContent = date.value ? `Bắt đầu: ${isoLabel(date.value)} lúc ${at.read()}` : '';
+    drawTimeline();
     repeatBox.hidden = !series && !repeatOn.checked;
     voiceBox.hidden = !discordEvent.checked;
   };
 
   const repeatBox = h('div.stack', {}, h('div.two', {},
     field('Lặp lại mỗi (ngày)', every, '7 là hằng tuần, 14 là hai tuần một lần'),
-    series ? null : field('Đăng buổi sau lúc nào', aheadSel)),
-  series && h('div.two', {}, field('Đăng buổi tới: ngày', postDate), group('Đăng buổi tới: giờ', null, postAt.el)));
+    series ? null : field('Các buổi sau mở báo danh lúc nào', aheadSel, 'Khi hẹn giờ mở báo danh ở trên, các buổi sau mở cách giờ bắt đầu y như vậy.')));
+
+  /** Dòng thời gian: mở báo danh → khoá → bắt đầu → kết thúc. */
+  function drawTimeline() {
+    openAt.el.hidden = openMode.value !== 'at';
+    const s0 = startAt.read();
+    const fmt = (min) => { const x = new Date(min * 60000).toISOString(); return dtText({ date: x.slice(0, 10), time: x.slice(11, 16) }); };
+    let closeMin = 0;
+    let durMin = 120;
+    try { closeMin = close.read(); durMin = duration.read(); } catch { /* đang nhập dở */ }
+    const st = toMin(s0);
+    const open = openMode.value === 'at' ? openAt.read() : null;
+    const item = (icon, label, text, bad) => h(`li${bad ? '.bad' : ''}`, {}, h('span.tlicon', {}, icon), h('div', {}, h('b', {}, label), h('div.small', {}, text)));
+    timeline.replaceChildren(
+      item('📢', 'Mở báo danh', posted ? 'Đã đăng' : open ? fmt(toMin(open)) : series ? 'Chưa chọn' : 'Ngay khi bấm Đăng', st && open && toMin(open) >= st - closeMin),
+      item('🔒', 'Khoá báo danh', st ? `${fmt(st - closeMin)}${closeMin ? '' : ' (khi bắt đầu)'}` : '—'),
+      item('🕒', 'Bắt đầu sự kiện', s0 ? dtText(s0) : 'Chưa chọn'),
+      item('🏁', 'Kết thúc', st ? fmt(st + durMin) : '—'));
+  }
   const voiceBox = h('div', {}, field('Nơi diễn ra', voice));
   const error = h('p.error', { role: 'alert' });
   const submitText = { new: 'Đăng sự kiện', copy: 'Đăng sự kiện', edit: 'Lưu thay đổi', 'series-new': 'Tạo lịch lặp', 'series-edit': 'Lưu lịch lặp' }[mode];
@@ -176,8 +280,13 @@ export async function formPage(mode, id) {
       }, 'Đổi')))),
       field('Ảnh', image, 'Không bắt buộc. Dán đường dẫn ảnh https://')),
     h('fieldset', {}, h('legend', {}, 'Danh sách vai trò'), !edit && listSel, edit && h('p.small.muted', {}, 'Xoá một vai trò sẽ chuyển người đang ở vai trò đó sang Dự bị.'), roles.el, h('div', {}, saveList)),
-    h('fieldset', {}, h('legend', {}, series ? 'Buổi tiếp theo' : 'Thời gian'),
-      h('div.two', {}, field('Ngày', date), group('Giờ bắt đầu', null, at.el)), readout, h('div.two', {}, group('Kéo dài', null, duration.el), group('Khoá báo danh', null, close.el))),
+    h('fieldset', {}, h('legend', {}, series ? 'Thời gian buổi tiếp theo' : 'Thời gian'),
+      h('div.timegrid', {},
+        h('section.tbox', {}, h('h3', {}, '🕒 Sự kiện'), group('Bắt đầu lúc', 'Giờ mọi người vào chơi.', startAt.el), group('Kéo dài', null, duration.el)),
+        h('section.tbox', {}, h('h3', {}, '📝 Báo danh'),
+          group(series ? 'Mở báo danh (đăng tin) lúc' : 'Mở báo danh (đăng tin)', posted ? 'Tin nhắn đã được đăng.' : 'Đến giờ này bot mới đăng tin nhắn và tạo sự kiện Discord.', series ? null : openMode, openAt.el),
+          group('Khoá báo danh', 'Sau giờ này chỉ còn báo trễ hoặc báo vắng được.', close.el))),
+      timeline),
     !edit && h('fieldset', {}, h('legend', {}, 'Lặp lại'), series ? h('label.check', {}, active, 'Đang chạy (bỏ chọn để tạm dừng)') : h('label.check', {}, repeatOn, 'Tự tạo lại sự kiện này'), repeatBox,
       h('p.small.muted', {}, 'Mỗi buổi có danh sách báo danh mới. Sửa, tạm dừng hoặc xoá ở mục Lịch lặp.')),
     h('fieldset', {}, h('legend', {}, 'Nhắc giờ'), group('Nhắc người đã báo danh', 'Bot nhắc tên họ tại kênh đăng.', reminders.el)),
@@ -192,23 +301,27 @@ export async function formPage(mode, id) {
   draw();
   submitForm(form, error, async () => {
     const body = {
-      title: title.value, description: desc.value, color: color.value, image: image.value, leaderId: leader.id, date: date.value, time: at.read(), roles: roles.read(), statuses: statuses.read(),
+      title: title.value, description: desc.value, color: color.value, image: image.value, leaderId: leader.id, date: startAt.read()?.date ?? '', time: startAt.read()?.time ?? '', roles: roles.read(), statuses: statuses.read(),
       channelId: channel.value, pingRole: ping.value || null, reminders: reminders.read(), closeMin: close.read(), duration: duration.read(), allowedRoles: allowed.read(),
       deniedRoles: denied.read(), thread: thread.checked, discordEvent: discordEvent.checked, voiceId: voice.value || null,
     };
+    if (!startAt.read()) throw new Error('Chưa chọn giờ bắt đầu sự kiện.');
+    const open = openMode.value === 'at' || series ? openAt.read() : null;
+    if ((openMode.value === 'at' || series) && !open) throw new Error('Chưa chọn giờ mở báo danh.');
     if (series) {
-      Object.assign(body, { everyDays: Number(every.value), postDate: postDate.value, postTime: postAt.read(), active: active.checked });
+      Object.assign(body, { everyDays: Number(every.value), postDate: open.date, postTime: open.time, active: active.checked });
       await api(mode === 'series-new' ? 'POST' : 'PUT', mode === 'series-new' ? '/series' : `/series/${id}`, body);
       toast('Đã lưu lịch lặp.');
       go('#/series');
       return;
     }
+    if (open && !posted) Object.assign(body, { openDate: open.date, openTime: open.time });
     if (!edit && repeatOn.checked) Object.assign(body, { everyDays: Number(every.value), ahead: aheadSel.value ? Number(aheadSel.value) : null });
     const r = await api(edit ? 'PUT' : 'POST', edit ? `/events/${id}` : '/events', body);
-    toast(edit ? `Đã lưu.${r.moved ? ` ${r.moved} người được chuyển sang Dự bị.` : ''}${r.timeChanged ? ' Giờ đã đổi, bạn nên gọi mọi người để báo.' : ''}` : 'Đã đăng lên Discord.');
+    toast(edit ? `Đã lưu.${r.moved ? ` ${r.moved} người được chuyển sang Dự bị.` : ''}${r.timeChanged ? ' Giờ đã đổi, bạn nên gọi mọi người để báo.' : ''}`
+      : r.scheduled ? `Đã hẹn: bot sẽ đăng tin lúc ${dtText(open)}.` : 'Đã đăng lên Discord.');
     go(`#/e/${edit ? id : r.id}`);
   });
-  if (mode === 'series-new') date.addEventListener('change', () => { if (date.value && !postDate.value) postDate.value = addDays(date.value, -4); });
   const heading = { new: 'Tạo sự kiện', copy: 'Nhân bản sự kiện', edit: 'Sửa sự kiện', 'series-new': 'Tạo lịch lặp', 'series-edit': 'Sửa lịch lặp' }[mode];
   return [h('div.head', {}, h('h1', {}, heading), edit && src.series && h('a.btn', { href: `#/series/${src.seriesId}/edit` }, 'Sửa cả lịch lặp')),
     h('div.formwrap', {}, form, h('aside', {}, h('p.small.muted', {}, 'Xem trước trên Discord'), preview))];
