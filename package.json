@@ -1,0 +1,19 @@
+{
+  "name": "baodanh-tadao",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bot Discord tạo sự kiện và báo danh, tiếng Việt, dễ dùng",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "demo": "node test/demo-web.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "luxon": "^3.7.2"
+  }
+}

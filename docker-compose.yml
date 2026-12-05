@@ -1,0 +1,44 @@
+name: baodanh
+
+services:
+  bot:
+    build: .
+    image: baodanh-tadao
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      # Trong container phải nghe mọi địa chỉ; bên ngoài vẫn chỉ mở cho máy này (xem ports).
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:${PORT:-3000}}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    volumes:
+      - data:/app/data
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # HTTPS tự động, chỉ chạy khi gọi: docker compose --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [bot]
+
+volumes:
+  data:
+  caddy:
