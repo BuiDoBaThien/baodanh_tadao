@@ -1,4 +1,4 @@
-import { AttachmentBuilder, MessageFlags, RoleSelectMenuBuilder, UserSelectMenuBuilder } from 'discord.js';
+import { AttachmentBuilder, EmbedBuilder, MessageFlags, RoleSelectMenuBuilder, UserSelectMenuBuilder } from 'discord.js';
 import { buildRoster, phaseOf } from '../core/roster.js';
 import { btn, clean, modal, replace, roleText, row, secret, select } from '../ui/common.js';
 import { draftPanel } from '../ui/draft.js';
@@ -58,7 +58,36 @@ function userPicker(id, placeholder) {
   return row(new UserSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setMinValues(1).setMaxValues(1));
 }
 
+const BLANK = '​';
+
+/**
+ * Chia danh sách tên thành nhiều cột (ô inline của embed, 3 cột một hàng) để vai trò đông người vẫn dễ đọc.
+ * Tối đa 24 cột; quá giới hạn ký tự của Discord thì ghi "… và N người nữa".
+ */
+export function missingColumns(names, { perColumn = 15, budget = 5400 } = {}) {
+  const lines = names.map((n, i) => `\`${i + 1}\` ${clean(n, 28)}`);
+  let per = Math.min(perColumn, Math.max(1, Math.ceil(lines.length / 3)));
+  if (Math.ceil(lines.length / per) > 23) per = Math.ceil(lines.length / 23);
+  const fields = [];
+  let used = 0;
+  let i = 0;
+  while (i < lines.length) {
+    let chunk = lines.slice(i, i + per);
+    while (chunk.length > 1 && chunk.join('\n').length > 1000) chunk = chunk.slice(0, -1);
+    const value = chunk.join('\n');
+    if (used + value.length > budget || fields.length >= 23) break;
+    used += value.length;
+    fields.push({ name: BLANK, value, inline: true });
+    i += chunk.length;
+  }
+  if (i < lines.length) {
+    fields.push({ name: BLANK, value: `… và **${lines.length - i}** người nữa. Bấm **Nhắc** để gọi tất cả, hoặc xem đủ trên web.`, inline: false });
+  }
+  return fields;
+}
+
 /** Bảng liệt kê thành viên của một vai trò chưa báo danh. */
+
 export async function missingPanel({ service }, guild, event, roleId) {
   const id = event.id;
   let result;
@@ -70,19 +99,12 @@ export async function missingPanel({ service }, guild, event, roleId) {
   }
   const { total, missing } = result;
   const role = roleId === guild.id ? '@everyone' : `<@&${roleId}>`;
-  let text = '';
-  let shown = 0;
-  for (const m of missing) {
-    const line = `${shown + 1}. <@${m.id}> (${clean(m.displayName)})\n`;
-    if (text.length + line.length > 1500) break;
-    text += line;
-    shown++;
-  }
-  if (shown < missing.length) text += `… và ${missing.length - shown} người nữa\n`;
-  const head = `### 🔎 Chưa báo danh: ${event.title}\n${role}: **${missing.length}** chưa báo danh / ${total} thành viên`;
-  return replace(missing.length ? `${head}\n${text}` : `${head}\n✅ Mọi người đã báo danh đủ!`, [
+  const embed = new EmbedBuilder().setColor(missing.length ? 0xf0a020 : 0x3ba55d).setTitle(`🔎 Chưa báo danh: ${event.title}`.slice(0, 256))
+    .setDescription(`${role}: **${missing.length}** chưa báo danh / ${total} thành viên${missing.length ? '' : '\n✅ Mọi người đã báo danh đủ!'}`);
+  if (missing.length) embed.addFields(missingColumns(missing.map((m) => m.displayName)));
+  return replace('', [
     row(...(missing.length ? [btn(`m:nag:${id}:${roleId}`, `Nhắc ${missing.length} người này`, { emoji: '📣', style: 'Primary' })] : []), back(id)),
-  ]);
+  ], [embed]);
 }
 
 export async function handleManage(ctx, i, [action, id, userId]) {
