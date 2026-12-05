@@ -33,6 +33,8 @@ const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   ...Object.fromEntries(['app', 'util', 'form', 'pages'].map((n) => [`/${n}.js`, [`${n}.js`, 'text/javascript; charset=utf-8']])),
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/logo.webp': ['logo.webp', 'image/webp'],
+  '/icon.png': ['icon.png', 'image/png'],
 };
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: https:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",

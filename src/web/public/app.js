@@ -26,7 +26,7 @@ async function loggedOut(message) {
   app.S = null;
   $('#top').hidden = true;
   const { oauth } = await api('GET', '/auth').catch(() => ({ oauth: false }));
-  main.replaceChildren(h('div.panel.empty', {}, h('h1', {}, 'Báo danh'), h('p', { role: 'status' }, message || 'Đăng nhập để xem và quản lý bot ở các server của bạn.'),
+  main.replaceChildren(h('div.panel.empty.login', {}, h('img.banner', { src: '/logo.webp', alt: 'Tà Đạo' }), h('h1', {}, 'Báo danh Tà Đạo'), h('p', { role: 'status' }, message || 'Đăng nhập để xem và quản lý bot ở các server của bạn.'),
     oauth ? h('a.btn.discord', {
       href: '/auth/login',
       // Nhớ trang đang muốn mở để quay lại sau khi đăng nhập.
@@ -46,6 +46,7 @@ function header(path) {
   const done = section === 'e' && !S.upcoming.some((e) => String(e.id) === id);
   const current = done ? 'history' : ['e', 'new', 'copy'].includes(section) ? '' : section;
   $('#top').replaceChildren(h('div.in', {},
+    h('a.brand', { href: '#/servers', title: 'Báo danh Tà Đạo · các server' }, h('img', { src: '/icon.png', alt: 'Tà Đạo' })),
     h('a.guild', { href: '#/servers', title: 'Đổi server' }, S.guild.icon && h('img.avatar', { src: S.guild.icon, alt: '' }), S.guild.name, h('span.muted', {}, '▾')),
     h('nav', { 'aria-label': 'Chính' }, TABS.filter(([k]) => k !== 'settings' || S.admin).map(([k, label]) => h('a', { href: `#/${k}`, 'aria-current': k === current ? 'page' : null }, label))),
     h('div.row.me', {}, h('span.small.muted', { title: S.admin ? 'Quản trị viên' : 'Chỉ xem' }, `${S.user.name}${S.admin ? '' : ' (chỉ xem)'}`), tools())));
@@ -53,7 +54,7 @@ function header(path) {
 }
 
 function serversHeader(user) {
-  $('#top').replaceChildren(h('div.in', {}, h('span.guild', {}, 'Báo danh'), h('nav', { 'aria-label': 'Chính' }, h('a', { href: '#/servers', 'aria-current': 'page' }, 'Các server')),
+  $('#top').replaceChildren(h('div.in', {}, h('span.guild', {}, h('img.brandimg', { src: '/icon.png', alt: '' }), 'Báo danh Tà Đạo'), h('nav', { 'aria-label': 'Chính' }, h('a', { href: '#/servers', 'aria-current': 'page' }, 'Các server')),
     h('div.row.me', {}, user.avatar && h('img.avatar', { src: user.avatar, alt: '' }), h('span.small.muted', {}, user.name), tools())));
   $('#top').hidden = false;
 }

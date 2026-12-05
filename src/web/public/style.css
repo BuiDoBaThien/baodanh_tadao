@@ -29,6 +29,10 @@ a { color: var(--accent); }
 
 #top { background: var(--bg); border-bottom: 2px solid var(--line-strong); position: sticky; top: 0; z-index: 5; }
 #top .in { max-width: 1560px; margin: 0 auto; padding: 10px 20px; display: flex; align-items: center; gap: 8px 22px; flex-wrap: wrap; }
+.brand img, .brandimg { width: 36px; height: 36px; border-radius: 9px; object-fit: cover; display: block; flex: none; }
+.brand { flex: none; }
+.login { padding-top: 24px; }
+.login .banner { width: min(560px, 100%); border-radius: 12px; display: block; }
 #top .guild { font-weight: 700; color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 9px; }
 #top nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
 #top nav a { padding: 7px 12px; border-radius: 8px; border: 1px solid transparent; text-decoration: none; color: var(--muted); font-weight: 600; white-space: nowrap; }
