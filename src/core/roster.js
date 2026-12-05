@@ -30,6 +30,12 @@ export function phaseOf(event, now = Date.now()) {
   return 'open';
 }
 
+/** Giây Unix lúc báo danh bị khoá (khoá tay hoặc tới giờ khoá sổ). */
+export const lockedAt = (event) => {
+  const auto = event.start - event.closeMin * 60;
+  return event.closed && event.closedAt ? Math.min(event.closedAt, auto) : auto;
+};
+
 /** Mốc nhắc đến hạn. Nếu bot tắt lâu và lỡ nhiều mốc thì chỉ gửi mốc gần nhất. */
 export function dueReminder(event, now = Date.now()) {
   const sec = now / 1000;

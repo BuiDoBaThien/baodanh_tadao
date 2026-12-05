@@ -417,7 +417,7 @@ export function startWeb(ctx, { port, host, url, clientSecret, fetchFn }) {
     }],
     ['POST', /^\/api\/events\/(\d+)\/lock$/, (me, [id], body) => {
       const event = getEvent(me, id, OPEN);
-      db.updateEvent(event.id, { closed: body.closed === true });
+      db.updateEvent(event.id, { closed: body.closed === true, closedAt: body.closed === true ? Math.floor(Date.now() / 1000) : null });
       service.refreshSoon(event.id);
     }],
     ['POST', /^\/api\/events\/(\d+)\/ping$/, (me, [id], body) => {

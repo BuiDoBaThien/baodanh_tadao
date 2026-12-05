@@ -1,7 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { noCustomEmoji } from '../core/emoji.js';
-import { buildRoster, phaseOf } from '../core/roster.js';
-import { statusOf } from '../core/status.js';
+import { buildRoster, lockedAt, phaseOf } from '../core/roster.js';
 import { btn, clean, row, select } from './common.js';
 
 const BLANK = '​';
@@ -62,7 +61,11 @@ export function eventEmbed(event, signups, { webUrl = null } = {}) {
     { name: BLANK, value: `👥 **${roster.main.length}${total}** báo danh${extra ? ` (+${extra} dự bị)` : ''}\n🕒 <t:${event.start}:t>`, inline: true },
     { name: BLANK, value: `${busy ? `${busy.status.emoji ?? '🚫'} **${busy.list.length}** báo bận` : '🚫 **0** báo bận'}\n⏳ <t:${event.start}:R>${event.closeMin && phase === 'open' ? `\n🔒 khoá <t:${event.start - event.closeMin * 60}:R>` : ''}`, inline: true },
   ];
-  const links = webUrl && event.id ? [{ name: BLANK, value: `[Xem trên web](${webUrl}/#/g/${event.guildId}/e/${event.id})` }] : [];
+  const foot = [
+    webUrl && event.id ? `[Xem trên web](${webUrl}/#/g/${event.guildId}/e/${event.id})` : null,
+    phase !== 'open' && event.id ? `🔒 Đã khoá báo danh từ: <t:${lockedAt(event)}:f>` : null,
+  ].filter(Boolean);
+  const links = foot.length ? [{ name: BLANK, value: foot.join(' | ') }] : [];
   const description = [event.description, NOTICE[phase]].filter(Boolean).join('\n\n');
 
   for (let cap = 1000, withEmoji = true; ;) {
@@ -98,9 +101,14 @@ function eventButtons(event, signups) {
       ? row(btn(`e:role:${id}:${event.roles[0].id}`, event.roles[0].name, { emoji: event.roles[0].emoji, style: 'Success' }), btn(`e:leave:${id}`, 'Rút báo danh', { emoji: '🚪' }))
       : row(select(`e:pick:${id}`, 'Chọn phái để báo danh (chọn lại để đổi)', [...roster.roles.map(roleOption(event)), leave])));
   }
-  const statuses = phase === 'open' ? event.statuses : ['late', 'no'].map((k) => statusOf(event, k));
-  const buttons = statuses.map((s) => btn(`e:st:${id}:${s.key}`, s.label, { emoji: s.emoji }));
   const manage = btn(`e:mg:${id}`, 'Quản lý', { emoji: '⚙️' });
+  if (phase !== 'open') {
+    // Đã chốt danh sách: khoá hẳn, chỉ người quản lý mở lại được.
+    const closed = select(`e:closed:${id}`, '🔒 Sự kiện đã khoá báo danh.', [{ label: 'Đã khoá báo danh', value: 'closed' }]).setDisabled(true);
+    rows.push(row(closed), row(manage));
+    return rows;
+  }
+  const buttons = event.statuses.map((s) => btn(`e:st:${id}:${s.key}`, s.label, { emoji: s.emoji }));
   if (buttons.length < 5) rows.push(row(...buttons, manage));
   else rows.push(row(...buttons), row(manage));
   return rows;

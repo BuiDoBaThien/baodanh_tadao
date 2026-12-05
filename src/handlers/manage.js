@@ -105,7 +105,7 @@ export async function handleManage(ctx, i, [action, id, userId]) {
       if (!service.canCreate(i.member)) return home('⚠️ Bạn chưa có quyền tạo sự kiện mới.');
       return i.update(draftPanel(db, draftFromEvent(db, i, event, { edit: false }), '🧬 Đã nhân bản. Chọn ngày mới rồi đăng.'));
     case 'lock':
-      db.updateEvent(id, { closed: !event.closed });
+      db.updateEvent(id, { closed: !event.closed, closedAt: event.closed ? null : Math.floor(Date.now() / 1000) });
       service.refreshSoon(event.id);
       return home(event.closed ? '🔓 Đã mở lại báo danh.' : '🔒 Đã khoá báo danh.');
     case 'ping': {

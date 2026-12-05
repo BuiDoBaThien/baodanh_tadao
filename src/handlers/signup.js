@@ -46,8 +46,8 @@ export function personalPanel(db, event, userId, lead = '') {
   if (phase === 'open') lines.push('-# Muốn đổi phái, chọn lại ở tin nhắn sự kiện: tên bạn sẽ chuyển sang mục mới.');
 
   const components = [];
-  if (phase !== 'ended') {
-    if (phase === 'open' && active && role?.classes.length) {
+  if (phase === 'open') {
+    if (active && role?.classes.length) {
       components.push(row(select(`p:class:${id}:${role.id}:${s.status}`, 'Đổi lựa chọn con', role.classes.map((c) => ({ label: c, value: c, default: c === s.class })))));
     }
     const buttons = [];
@@ -102,7 +102,6 @@ function late(ctx, i, event) {
     service.setSignup(event, me(i), { status: 'late' });
     return { data: personalPanel(db, event, i.user.id, '⏰ Đã báo bạn **đến trễ**.'), changed: true };
   }
-  if (phaseOf(event) !== 'open') return { data: replace('🔒 Đã khoá sổ nên không báo danh mới được. Hãy liên hệ người tổ chức.') };
   if (event.roles.length === 1) return join(ctx, i, event, event.roles[0].id, 'late');
   return { data: chooseRole(event, 'late', '⏰ Bạn sẽ đến trễ và chơi vai trò nào?') };
 }
@@ -118,7 +117,7 @@ function loadEvent(ctx, i, id) {
   return event?.guildId === i.guildId ? event : null;
 }
 
-const LOCKED = replace('🔒 Đã khoá sổ báo danh. Bạn vẫn có thể báo trễ hoặc báo vắng; cần đổi khác hãy liên hệ người tổ chức.');
+const LOCKED = replace('🔒 Sự kiện đã khoá báo danh nên không đổi được nữa. Cần sửa gì hãy liên hệ người tổ chức.');
 
 async function finish(ctx, i, event, result) {
   return result.changed ? changed(ctx, i, event, result.data) : show(i, result.data);
@@ -133,6 +132,10 @@ export async function handleEvent(ctx, i, [action, id, arg]) {
     ctx.service.refreshSoon(event.id);
     return i.reply(secret('Sự kiện đã kết thúc.'));
   }
+  if (phase !== 'open') {
+    ctx.service.refreshSoon(event.id);
+    return show(i, LOCKED);
+  }
   const pickValue = action === 'pick' ? i.values[0] : null;
   if (action === 'leave' || pickValue === 'leave') return finish(ctx, i, event, leave(ctx, i, event));
   if (action === 'role' || action === 'pick') {
@@ -142,7 +145,6 @@ export async function handleEvent(ctx, i, [action, id, arg]) {
   if (action === 'st') {
     if (arg === 'late') return finish(ctx, i, event, late(ctx, i, event));
     if (arg !== 'no' && !event.statuses.some((s) => s.key === arg)) return show(i, replace('Mục này vừa bị đổi. Hãy chọn lại ở tin nhắn sự kiện.'));
-    if (phase !== 'open' && arg !== 'no') return show(i, LOCKED);
     const blocked = arg !== 'no' && blockedFrom(event, i.member.roles.cache);
     if (blocked) return show(i, replace(blocked));
     ctx.service.setSignup(event, me(i), { status: arg });
@@ -157,10 +159,10 @@ export async function handlePersonal(ctx, i, [action, id, arg, arg2]) {
   if (!event) return show(i, replace('Sự kiện này không còn nữa.'));
   const phase = phaseOf(event);
   if (phase === 'ended') return show(i, replace('Sự kiện đã kết thúc.'));
+  if (phase !== 'open') return show(i, LOCKED);
   const s = db.signup(event.id, i.user.id);
 
   if (action === 'role' || action === 'class') {
-    if (phase !== 'open') return show(i, LOCKED);
     const result = action === 'role'
       ? join(ctx, i, event, i.values[0], arg === 'late' ? 'late' : 'go')
       : join(ctx, i, event, arg, arg2 === 'late' ? 'late' : 'go', i.values[0]);

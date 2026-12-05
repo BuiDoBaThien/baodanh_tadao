@@ -5,7 +5,7 @@ const DEFAULT_SETTINGS = { tz: 'Asia/Ho_Chi_Minh', channelId: null, managerRoles
 // Sự kiện lưu từ bản cũ chưa có các trường này.
 const EVENT_DEFAULTS = {
   statuses: Object.entries(STATUS).map(([key, v]) => ({ key, ...v })), color: '#22b8cf', image: null, leaderId: null, leaderName: null,
-  allowedRoles: [], deniedRoles: [], discordEvent: false, voiceId: null, scheduledId: null, seriesId: null, postAt: null,
+  allowedRoles: [], deniedRoles: [], discordEvent: false, voiceId: null, scheduledId: null, seriesId: null, postAt: null, closedAt: null,
 };
 
 export function openDb(path) {
