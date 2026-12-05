@@ -1,6 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { noCustomEmoji } from '../core/emoji.js';
-import { buildRoster, lockedAt, phaseOf } from '../core/roster.js';
+import { buildRoster, phaseOf } from '../core/roster.js';
 import { btn, clean, row, select } from './common.js';
 
 const BLANK = '​';
@@ -61,11 +61,7 @@ export function eventEmbed(event, signups, { webUrl = null } = {}) {
     { name: BLANK, value: `👥 **${roster.main.length}${total}** báo danh${extra ? ` (+${extra} dự bị)` : ''}\n🕒 <t:${event.start}:t>`, inline: true },
     { name: BLANK, value: `${busy ? `${busy.status.emoji ?? '🚫'} **${busy.list.length}** báo bận` : '🚫 **0** báo bận'}\n⏳ <t:${event.start}:R>${event.closeMin && phase === 'open' ? `\n🔒 khoá <t:${event.start - event.closeMin * 60}:R>` : ''}`, inline: true },
   ];
-  const foot = [
-    webUrl && event.id ? `[Xem trên web](${webUrl}/#/g/${event.guildId}/e/${event.id})` : null,
-    phase !== 'open' && event.id ? `🔒 Đã khoá báo danh từ: <t:${lockedAt(event)}:f>` : null,
-  ].filter(Boolean);
-  const links = foot.length ? [{ name: BLANK, value: foot.join(' | ') }] : [];
+  const links = webUrl && event.id ? [{ name: BLANK, value: `[Xem trên web](${webUrl}/#/g/${event.guildId}/e/${event.id})` }] : [];
   const description = [event.description, NOTICE[phase]].filter(Boolean).join('\n\n');
 
   for (let cap = 1000, withEmoji = true; ;) {
