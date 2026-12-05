@@ -11,9 +11,11 @@ services:
       # Trong container phải nghe mọi địa chỉ; bên ngoài vẫn chỉ mở cho máy này (xem ports).
       HOST: 0.0.0.0
       PORT: "3000"
-      DASHBOARD_URL: ${DASHBOARD_URL:-http://localhost:${PORT:-3000}}
+      # Địa chỉ trang web mà bot gửi cho mọi người. Đổi được bằng DASHBOARD_URL trong .env.
+      DASHBOARD_URL: ${DASHBOARD_URL:-https://bdtd.xyz}
     ports:
-      - "0.0.0.0:${PORT:-3000}:3000"
+      # Chỉ mở cho chính máy này. Người ngoài vào bằng https://bdtd.xyz qua Caddy (profile https).
+      - "127.0.0.1:${PORT:-3000}:3000"
     volumes:
       - data:/app/data
     stop_grace_period: 15s
@@ -30,7 +32,7 @@ services:
     profiles: [https]
     restart: unless-stopped
     environment:
-      DOMAIN: ${DOMAIN:-localhost}
+      DOMAIN: ${DOMAIN:-bdtd.xyz}
     ports:
       - "80:80"
       - "443:443"
