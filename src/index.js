@@ -39,9 +39,12 @@ function wire() {
   const scheduler = createScheduler({ db, service, log });
 
   client.once(Events.ClientReady, async () => {
-    await client.application.commands.set(COMMANDS);
-    const invite = inviteUrl(client.user.id);
-    console.log(`✅ ${client.user.tag} đã sẵn sàng trong ${client.guilds.cache.size} server.\n🔗 Mời bot vào server: ${invite}`);
+    console.log(`✅ ${client.user.tag} đã online, đang ở ${client.guilds.cache.size} server.\n🔗 Mời bot vào server: ${inviteUrl(client.user.id)}`);
+    try {
+      await client.application.commands.set(COMMANDS);
+    } catch (e) {
+      log.error(`⚠️ Không đăng ký được lệnh / (${e.message}). Bot vẫn online, thử chạy lại sau.`);
+    }
     if (process.env.DASHBOARD !== 'off') {
       ctx.web = await startWeb(ctx, { port: Number(process.env.PORT || 3000), host: process.env.HOST || '127.0.0.1', url: process.env.DASHBOARD_URL, clientSecret: process.env.DISCORD_CLIENT_SECRET })
         .catch((e) => (log.error(`⚠️ Không mở được trang web (${e.message}). Bot vẫn chạy bình thường.`), null));
@@ -59,6 +62,12 @@ function wire() {
     if (e) service.cancelEvent(e);
   });
   client.on(Events.Error, (e) => console.error('Lỗi kết nối:', e.message));
+  client.on(Events.Invalidated, () => {
+    console.error('❌ Discord đã ngắt phiên của bot, thường do token vừa bị Reset. Dán token mới vào .env rồi chạy lại bot.');
+    process.exit(1);
+  });
+  client.on(Events.ShardDisconnect, (e) => console.warn(`⚠️ Mất kết nối tới Discord (mã ${e.code}). Bot sẽ tự kết nối lại…`));
+  client.on(Events.ShardResume, () => console.log('✅ Đã kết nối lại với Discord.'));
 }
 process.on('unhandledRejection', (e) => console.error('Lỗi chưa xử lý:', e));
 for (const sig of ['SIGINT', 'SIGTERM']) {
@@ -69,18 +78,24 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   });
 }
 
+console.log('⏳ Đang kết nối tới Discord…');
 try {
   wire();
   try {
     await client.login(token);
   } catch (e) {
-    if (!/disallowed intents/i.test(e.message)) throw e;
+    if (e.code !== 'DisallowedIntents' && !/disallowed intents|privileged intent/i.test(e.message)) throw e;
+    console.warn('ℹ️ Server Members Intent chưa bật, bot chạy tiếp nhưng không dùng được /chua-bao-danh.');
     await client.destroy();
     memberIntent = false;
     wire();
     await client.login(token);
   }
 } catch (e) {
-  console.error(e.code === 'TokenInvalid' ? '❌ Token không đúng. Lấy token mới ở trang Discord Developer Portal rồi dán lại vào file .env.' : `❌ Không đăng nhập được: ${e.message}`);
+  const why = {
+    TokenInvalid: 'Token không đúng. Lấy token mới ở Discord Developer Portal → Bot → Reset Token, dán lại vào .env.',
+    DisallowedIntents: 'Discord từ chối quyền đọc danh sách thành viên. Vào Developer Portal → Bot → bật Server Members Intent → Save.',
+  }[e.code];
+  console.error(`❌ ${why ?? `Không đăng nhập được: ${e.message}`}`);
   process.exit(1);
 }

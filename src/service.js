@@ -38,6 +38,14 @@ export function createService({ db, client, log = console, hasMemberIntent = () 
     }, REFRESH_DELAY));
   }
 
+  /** Nội dung tin nhắn sự kiện hiện tại, để sửa ngay trong lượt bấm. */
+  const render = (id) => message(db.event(id));
+  /** Huỷ lượt sửa tin nhắn đang chờ (vì tin nhắn vừa được sửa trực tiếp). */
+  function flush(id) {
+    clearTimeout(pending.get(id));
+    pending.delete(id);
+  }
+
   async function post(id) {
     const event = db.event(id);
     const channel = await client.channels.fetch(event.channelId);
@@ -234,7 +242,7 @@ export function createService({ db, client, log = console, hasMemberIntent = () 
     canManage(event, member) || Boolean(member.guild.channels.cache.get(event.channelId)?.permissionsFor(member)?.has(P.ViewChannel));
 
   return {
-    refresh, refreshSoon, post, dm, setSignup, cancelSignup, editEvent, cancelEvent, removeEvent, syncScheduled, remind, pingIds, link,
+    refresh, refreshSoon, render, flush, post, dm, setSignup, cancelSignup, editEvent, cancelEvent, removeEvent, syncScheduled, remind, pingIds, link,
     membersOf, notSignedUp, isManager, isAdmin, canCreate, canManage, canView, hasMemberIntent,
   };
 }

@@ -2,10 +2,10 @@ import { ChannelType, MessageFlags } from 'discord.js';
 import { formatRoles, keepRoleIds, newId, parseRoles } from '../core/roles.js';
 import { fixEmojis } from '../core/emoji.js';
 import { allTemplates, templateRoles } from '../core/templates.js';
-import { fromUnix, parseWhen, stripAccents } from '../core/time.js';
+import { fromUnix, minutesText, parseDuration, parseWhen, stripAccents } from '../core/time.js';
 import { blankEvent, checkChannel, createAndPost, eventFields, saveEdit } from '../publish.js';
 import { modal, replace, secret } from '../ui/common.js';
-import { draftPanel, draftStart, missing } from '../ui/draft.js';
+import { MAX_CLOSE, MAX_DURATION, draftPanel, draftStart, missing } from '../ui/draft.js';
 
 export const POSTABLE = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
@@ -90,6 +90,12 @@ const rolesModal = (draft, blank = false) => modal(`d:roles:${draft.id}`, 'Vai t
   value: blank ? '' : (draft.rolesText || formatRoles(draft.roles)).slice(0, 3000), placeholder: '🛡️ Đỡ đòn: 2\n💚 Hồi máu: 2\n⚔️ Sát thương: 6', long: true, max: 3000,
 }]);
 
+const durationModal = (draft, kind) => modal(`d:${kind}:${draft.id}`, kind === 'close' ? 'Khoá báo danh trước bao lâu?' : 'Sự kiện kéo dài bao lâu?', [{
+  id: 'value', label: kind === 'close' ? 'Khoá sổ trước giờ bắt đầu' : 'Thời lượng',
+  hint: 'Ghi kèm đơn vị: 45 phút · 5 giờ · 1h30 · 2 ngày · 1 ngày 6 giờ',
+  value: minutesText(kind === 'close' ? draft.closeMin : draft.duration).replace('đúng giờ bắt đầu', '0 phút'), max: 30,
+}]);
+
 export async function handleDraft(ctx, i, [action, draftId, arg]) {
   const { db } = ctx;
   const draft = db.draft(draftId);
@@ -113,6 +119,14 @@ export async function handleDraft(ctx, i, [action, draftId, arg]) {
       if (color) patch.color = color;
       if (image !== null) patch.image = image || null;
       return save(patch, bad.length ? `⚠️ ${bad.join(' ')}` : '');
+    }
+    if (action === 'close' || action === 'dur') {
+      const text = get('value');
+      const min = parseDuration(text);
+      const [lo, hi, key] = action === 'close' ? [0, MAX_CLOSE, 'closeMin'] : [10, MAX_DURATION, 'duration'];
+      if (min === null) return save({}, `⚠️ Chưa hiểu “${text.slice(0, 40)}”. Ghi kèm đơn vị, ví dụ: \`45 phút\`, \`5 giờ\`, \`1h30\`, \`2 ngày\`.`);
+      if (min < lo || min > hi) return save({}, `⚠️ ${action === 'close' ? 'Khoá sổ' : 'Thời lượng'} phải từ ${minutesText(lo)} đến ${minutesText(hi)}.`);
+      return save({ [key]: min });
     }
     if (action === 'when') {
       const when = parseWhen(get('when'), tz, { date: draft.date });
@@ -142,12 +156,22 @@ export async function handleDraft(ctx, i, [action, draftId, arg]) {
       return save({ templateId: t.id, roles: templateRoles(t, i.guild), rolesText: null });
     }
     case 'day': return save({ date: i.values[0] });
-    case 'time': return save({ time: i.values[0] });
+    case 'time': {
+      const v = i.values[0];
+      if (v === 'back') return save({ pickHour: null });
+      // Chọn giờ: giữ phút đang có (nếu có), rồi mở danh sách phút của giờ đó.
+      if (v.startsWith('h:')) return save({ pickHour: v.slice(2), time: `${v.slice(2)}:${draft.time?.slice(3) ?? '00'}` });
+      return save({ time: v, pickHour: null });
+    }
     case 'chan': return save({ channelId: i.values[0] });
     case 'ping': return save({ pingRole: i.values[0] ?? null });
     case 'rem': return save({ reminders: i.values.map(Number).sort((a, b) => b - a) });
-    case 'close': return save({ closeMin: Number(i.values[0]) });
-    case 'dur': return save({ duration: Number(i.values[0]) });
+    case 'close':
+      if (i.values[0] === 'custom') return i.showModal(durationModal(draft, 'close'));
+      return save({ closeMin: Number(i.values[0]) });
+    case 'dur':
+      if (i.values[0] === 'custom') return i.showModal(durationModal(draft, 'dur'));
+      return save({ duration: Number(i.values[0]) });
     case 'rep': return save({ everyDays: Number(i.values[0]) });
     case 'allow': return save({ allowedRoles: i.values });
     case 'dev': return save({ discordEvent: !draft.discordEvent });

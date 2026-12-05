@@ -1,6 +1,6 @@
 import { ChannelSelectMenuBuilder, ChannelType, EmbedBuilder, RoleSelectMenuBuilder } from 'discord.js';
 import { allTemplates } from '../core/templates.js';
-import { dayLabel, dayOptions, minutesText, timeOptions, toUnix } from '../core/time.js';
+import { dayLabel, dayOptions, hourOptions, minuteOptions, minutesText, toUnix } from '../core/time.js';
 import { btn, roleLimit, roleText, row, select } from './common.js';
 import { eventEmbed } from './event.js';
 
@@ -12,8 +12,10 @@ export const REPEATS = [
 ];
 export const repeatText = (days) => REPEATS.find(([v]) => v === days)?.[1] ?? `${days} ngày một lần`;
 export const REMINDERS = [0, 10, 15, 30, 60, 120, 1440];
-export const CLOSES = [0, 10, 15, 30, 60, 120, 360, 1440];
-export const DURATIONS = [30, 60, 90, 120, 180, 240, 360];
+export const CLOSES = [0, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080];
+export const DURATIONS = [30, 60, 90, 120, 180, 240, 300, 360, 480, 720, 1440];
+export const MAX_CLOSE = 43200; // 30 ngày
+export const MAX_DURATION = 10080; // 7 ngày
 
 export const reminderOptions = (selected) =>
   REMINDERS.map((m) => ({ label: m ? `Nhắc trước ${minutesText(m)}` : 'Nhắc đúng giờ bắt đầu', value: String(m), default: selected.includes(m) }));
@@ -54,7 +56,7 @@ function mainPage(db, draft, tz, notice) {
     tick(draft.roles.length, `**Vai trò:** ${draft.roles.length ? draft.roles.map((r) => `${roleText(r)} (${roleLimit(r)})`).join(', ') : 'chọn ở danh sách đầu tiên, hoặc chọn “Tự tạo vai trò riêng”'}`),
     tick(draft.title, `**Tên:** ${draft.title || 'bấm “Nội dung”'}`),
     tick(draft.date, `**Ngày:** ${draft.date ? dayLabel(draft.date, tz) : 'chọn ở danh sách “Ngày”'}`),
-    tick(draft.time, `**Giờ:** ${draft.time ?? 'chọn ở danh sách “Giờ”, hoặc bấm “Nhập ngày giờ”'}`),
+    tick(draft.time, `**Giờ:** ${draft.time ?? 'chọn giờ rồi chọn phút ở danh sách “Giờ bắt đầu”'}`),
     tick(draft.channelId, `**Đăng ở:** ${draft.channelId ? `<#${draft.channelId}>` : 'chọn kênh ở “Kênh & nhắc giờ”'}`),
     `🔔 **Nhắc người báo danh:** ${remindersText(draft.reminders)}`,
     `🔁 **Lặp lại:** ${repeatText(draft.everyDays)}`,
@@ -74,11 +76,13 @@ function mainPage(db, draft, tz, notice) {
   }
   components.push(
     row(select(`d:day:${draft.id}`, '② Ngày', dayOptions(draft.date, tz))),
-    row(select(`d:time:${draft.id}`, '③ Giờ', timeOptions(draft.time))),
+    row(draft.pickHour
+      ? select(`d:time:${draft.id}`, `③ Chọn phút cho ${draft.pickHour} giờ`, minuteOptions(draft.pickHour, draft.time))
+      : select(`d:time:${draft.id}`, '③ Giờ bắt đầu: chọn giờ, rồi chọn phút', hourOptions(draft.time))),
     row(
       btn(`d:info:${draft.id}`, 'Nội dung', { emoji: '✏️', style: draft.title ? 'Secondary' : 'Primary' }),
       btn(`d:roles:${draft.id}`, 'Vai trò & số lượng', { emoji: '👥' }),
-      btn(`d:when:${draft.id}`, 'Nhập ngày giờ', { emoji: '🕒' }),
+      btn(`d:when:${draft.id}`, 'Gõ ngày giờ', { emoji: '⌨️' }),
       btn(`d:page:${draft.id}:notify`, 'Kênh & nhắc giờ', { emoji: '📢' }),
       btn(`d:page:${draft.id}:more`, 'Lặp lại & khác', { emoji: '🔁' }),
     ),
@@ -121,18 +125,20 @@ function notifyPage(draft, notice) {
   };
 }
 
+const CUSTOM = { label: 'Tự nhập thời gian khác…', value: 'custom', emoji: '✏️' };
+
 function morePage(draft, notice) {
   const list = (values, chosen, label) => [...new Set([...values, chosen])].sort((a, b) => a - b)
     .map((m) => ({ label: label(m), value: String(m), default: m === chosen }));
   const embed = new EmbedBuilder().setColor(0x5865f2).setTitle('🔁 Lặp lại & tuỳ chọn khác')
-    .setDescription('Không bắt buộc. Giá trị đang chọn hiện sẵn trong từng danh sách.');
+    .setDescription(`Không bắt buộc. Giá trị đang chọn hiện sẵn trong từng danh sách.\n🔒 Khoá sổ: ${draft.closeMin ? `trước ${minutesText(draft.closeMin)}` : 'khi bắt đầu'} · ⏳ Kéo dài: ${minutesText(draft.duration)}\nKhông có mốc phù hợp thì chọn **Tự nhập thời gian khác…**`);
   return {
     content: notice,
     embeds: [embed],
     components: [
       ...(draft.eventId ? [] : [row(select(`d:rep:${draft.id}`, 'Có lặp lại không?', REPEATS.map(([value, label, description]) => ({ value: String(value), label, description, default: draft.everyDays === value }))))]),
-      row(select(`d:close:${draft.id}`, 'Khoá sổ khi nào?', list(CLOSES, draft.closeMin, (m) => (m ? `Khoá báo danh trước ${minutesText(m)}` : 'Khoá báo danh khi sự kiện bắt đầu')))),
-      row(select(`d:dur:${draft.id}`, 'Kéo dài bao lâu?', list(DURATIONS, draft.duration, (m) => `Kéo dài ${minutesText(m)}`))),
+      row(select(`d:close:${draft.id}`, 'Khoá sổ khi nào?', [...list(CLOSES, draft.closeMin, (m) => (m ? `Khoá báo danh trước ${minutesText(m)}` : 'Khoá báo danh khi sự kiện bắt đầu')), CUSTOM])),
+      row(select(`d:dur:${draft.id}`, 'Kéo dài bao lâu?', [...list(DURATIONS, draft.duration, (m) => `Kéo dài ${minutesText(m)}`), CUSTOM])),
       row(
         btn(`d:dev:${draft.id}`, `Tạo ở mục Sự kiện của Discord: ${draft.discordEvent ? 'BẬT' : 'TẮT'}`, { emoji: '📅', style: draft.discordEvent ? 'Success' : 'Secondary' }),
         ...(draft.eventId ? [] : [btn(`d:thread:${draft.id}`, `Chủ đề thảo luận: ${draft.thread ? 'BẬT' : 'TẮT'}`, { emoji: '🧵', style: draft.thread ? 'Success' : 'Secondary' })]),

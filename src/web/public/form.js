@@ -52,9 +52,37 @@ function statusEditor(initial) {
   });
 }
 
-const hour = (value, required = true) => h('input', { required, value, placeholder: '20:30', pattern: '([01]?\\d|2[0-3])[:hH][0-5]\\d', title: 'Giờ dạng 24h, ví dụ 20:30', autocomplete: 'off' });
-const readHour = (el) => el.value.trim().toLowerCase().replace('h', ':').padStart(5, '0');
-const numbers = (list, chosen, label) => [...new Set([...list, chosen])].sort((a, b) => a - b).map((m) => option(m, label(m), chosen));
+const pad = (n) => String(n).padStart(2, '0');
+const part = (h) => (h < 5 ? 'đêm' : h < 11 ? 'sáng' : h < 13 ? 'trưa' : h < 18 ? 'chiều' : 'tối');
+/** Chọn giờ bằng hai danh sách (giờ 00–23, phút cách 5), không phải gõ tay. */
+function timePicker(value, label) {
+  const [hh = '20', mm = '00'] = (value || '').split(':');
+  const hourSel = h('select', { 'aria-label': `${label}: giờ` }, Array.from({ length: 24 }, (_, n) => option(pad(n), `${pad(n)} giờ (${part(n)})`, hh)));
+  const mins = Array.from({ length: 12 }, (_, n) => pad(n * 5));
+  if (!mins.includes(mm)) mins.push(mm), mins.sort();
+  const minSel = h('select', { 'aria-label': `${label}: phút` }, mins.map((m) => option(m, `${m} phút`, mm)));
+  return { el: h('div.pair', {}, hourSel, minSel), read: () => `${hourSel.value}:${minSel.value}` };
+}
+
+/** Danh sách mốc + "Tự nhập": số và đơn vị (phút/giờ/ngày). */
+function durationPicker(presets, value, labelOf, { min, max }) {
+  const known = presets.includes(value);
+  const sel = h('select', {}, presets.map((m) => option(m, labelOf(m), known ? value : '')), option('custom', 'Tự nhập thời gian khác…', known ? '' : 'custom'));
+  const unit = value % 1440 === 0 && value ? 1440 : value % 60 === 0 && value ? 60 : 1;
+  const num = h('input', { type: 'number', min: 0, step: 'any', value: value / unit, 'aria-label': 'Số' });
+  const unitSel = h('select', { 'aria-label': 'Đơn vị' }, option(1, 'phút', unit), option(60, 'giờ', unit), option(1440, 'ngày', unit));
+  const custom = h('div.pair', { hidden: known }, num, unitSel);
+  sel.addEventListener('change', () => { custom.hidden = sel.value !== 'custom'; });
+  return {
+    el: h('div.stack.tight', {}, sel, custom),
+    read() {
+      if (sel.value !== 'custom') return Number(sel.value);
+      const v = Math.round(Number(num.value) * Number(unitSel.value));
+      if (!Number.isFinite(v) || v < min || v > max) throw new Error(`Thời gian tự nhập phải từ ${minutes(min) === 'đúng giờ' ? '0 phút' : minutes(min)} đến ${minutes(max)}.`);
+      return v;
+    },
+  };
+}
 
 /** mode: new · copy · edit (một buổi) · series-new · series-edit (cả lịch lặp) */
 export async function formPage(mode, id) {
@@ -75,7 +103,7 @@ export async function formPage(mode, id) {
   let leader = d.leaderId ? { id: d.leaderId, name: d.leaderName } : { id: S.user.id, name: S.user.name };
   const leaderName = h('b', {}, leader.name);
   const date = h('input', { type: 'date', required: true, value: keepDate ? d.date : '' });
-  const at = hour(d.time);
+  const at = timePicker(d.time, 'Giờ bắt đầu');
   const readout = h('p.small.muted', { 'aria-live': 'polite' });
   const roles = roleEditor(d.roles);
   const statuses = statusEditor(d.statuses);
@@ -83,8 +111,8 @@ export async function formPage(mode, id) {
   if (edit && !S.channels.some((c) => c.id === d.channelId)) channel.append(option(d.channelId, channelName(d.channelId), d.channelId));
   const ping = h('select', {}, option('', 'Không gọi ai', d.pingRole), S.roles.map((r) => option(r.id, r.name, d.pingRole)));
   const reminders = reminderChecks(d.reminders);
-  const close = h('select', {}, numbers([0, 10, 15, 30, 60, 120, 360, 1440], d.closeMin, (m) => (m ? `Trước ${minutes(m)}` : 'Khi sự kiện bắt đầu')));
-  const duration = h('select', {}, numbers([30, 60, 90, 120, 180, 240, 360], d.duration, minutes));
+  const close = durationPicker(S.closes, d.closeMin, (m) => (m ? `Trước ${minutes(m)}` : 'Khi sự kiện bắt đầu'), { min: 0, max: S.maxClose });
+  const duration = durationPicker(S.durations, d.duration, minutes, { min: 10, max: S.maxDuration });
   const allowed = roleChecks(d.allowedRoles);
   const denied = roleChecks(d.deniedRoles);
   const thread = h('input', { type: 'checkbox', checked: d.thread });
@@ -94,7 +122,7 @@ export async function formPage(mode, id) {
   const repeatOn = h('input', { type: 'checkbox', checked: series });
   const aheadSel = h('select', {}, option('', 'Ngay khi buổi trước kết thúc', ''), [1, 2, 3, 4, 5, 6, 7].map((n) => option(n * 1440, `Trước giờ bắt đầu ${n} ngày`, '')));
   const postDate = h('input', { type: 'date', required: series, value: mode === 'series-edit' ? d.postDate : '' });
-  const postAt = hour(mode === 'series-edit' ? d.postTime : '14:00', series);
+  const postAt = timePicker(mode === 'series-edit' ? d.postTime : '14:00', 'Giờ đăng');
   const active = h('input', { type: 'checkbox', checked: d.active !== false });
 
   const listSel = h('div.tpls', {}, [{ id: 'custom', name: 'Tự tạo', emoji: '✏️', hint: 'Bắt đầu trống, tự thêm vai trò', roles: [{}, {}, {}] }, ...S.templates].map((t) => h('button.tpl', {
@@ -122,12 +150,12 @@ export async function formPage(mode, id) {
     const list = roles.read().filter((r) => r.name.trim());
     preview.replaceChildren(
       h('b.ptitle', {}, rich(title.value || 'Tên sự kiện')), h('p.desc', {}, rich(desc.value)),
-      h('div.pgrid', {}, h('span', {}, `🚩 ${leader.name}`), h('span', {}, '👥 0'), h('span', {}, `🕒 ${readHour(at)}`)),
+      h('div.pgrid', {}, h('span', {}, `🚩 ${leader.name}`), h('span', {}, '👥 0'), h('span', {}, `🕒 ${at.read()}`)),
       h('div.pgrid', {}, list.map((r) => h('span', {}, rich(r.emoji), ' ', h('u', {}, r.name), ` (0${r.limit ? `/${r.limit}` : ''})`))),
       h('div.pselect', {}, 'Chọn phái / vai trò để báo danh ▾'),
       h('div.row', {}, statuses.read().filter((s) => s.label.trim()).map((s) => h('span.pbtn', {}, rich(s.emoji), ` ${s.label}`))),
     );
-    readout.textContent = date.value ? `Bắt đầu: ${isoLabel(date.value)} lúc ${readHour(at)}` : '';
+    readout.textContent = date.value ? `Bắt đầu: ${isoLabel(date.value)} lúc ${at.read()}` : '';
     repeatBox.hidden = !series && !repeatOn.checked;
     voiceBox.hidden = !discordEvent.checked;
   };
@@ -135,7 +163,7 @@ export async function formPage(mode, id) {
   const repeatBox = h('div.stack', {}, h('div.two', {},
     field('Lặp lại mỗi (ngày)', every, '7 là hằng tuần, 14 là hai tuần một lần'),
     series ? null : field('Đăng buổi sau lúc nào', aheadSel)),
-  series && h('div.two', {}, field('Đăng buổi tới: ngày', postDate), field('Đăng buổi tới: giờ', postAt)));
+  series && h('div.two', {}, field('Đăng buổi tới: ngày', postDate), group('Đăng buổi tới: giờ', null, postAt.el)));
   const voiceBox = h('div', {}, field('Nơi diễn ra', voice));
   const error = h('p.error', { role: 'alert' });
   const submitText = { new: 'Đăng sự kiện', copy: 'Đăng sự kiện', edit: 'Lưu thay đổi', 'series-new': 'Tạo lịch lặp', 'series-edit': 'Lưu lịch lặp' }[mode];
@@ -149,7 +177,7 @@ export async function formPage(mode, id) {
       field('Ảnh', image, 'Không bắt buộc. Dán đường dẫn ảnh https://')),
     h('fieldset', {}, h('legend', {}, 'Danh sách vai trò'), !edit && listSel, edit && h('p.small.muted', {}, 'Xoá một vai trò sẽ chuyển người đang ở vai trò đó sang Dự bị.'), roles.el, h('div', {}, saveList)),
     h('fieldset', {}, h('legend', {}, series ? 'Buổi tiếp theo' : 'Thời gian'),
-      h('div.two', {}, field('Ngày', date), field('Giờ bắt đầu (24h)', at)), readout, h('div.two', {}, field('Kéo dài', duration), field('Khoá báo danh', close))),
+      h('div.two', {}, field('Ngày', date), group('Giờ bắt đầu', null, at.el)), readout, h('div.two', {}, group('Kéo dài', null, duration.el), group('Khoá báo danh', null, close.el))),
     !edit && h('fieldset', {}, h('legend', {}, 'Lặp lại'), series ? h('label.check', {}, active, 'Đang chạy (bỏ chọn để tạm dừng)') : h('label.check', {}, repeatOn, 'Tự tạo lại sự kiện này'), repeatBox,
       h('p.small.muted', {}, 'Mỗi buổi có danh sách báo danh mới. Sửa, tạm dừng hoặc xoá ở mục Lịch lặp.')),
     h('fieldset', {}, h('legend', {}, 'Nhắc giờ'), group('Nhắc người đã báo danh', 'Bot nhắc tên họ tại kênh đăng.', reminders.el)),
@@ -164,12 +192,12 @@ export async function formPage(mode, id) {
   draw();
   submitForm(form, error, async () => {
     const body = {
-      title: title.value, description: desc.value, color: color.value, image: image.value, leaderId: leader.id, date: date.value, time: readHour(at), roles: roles.read(), statuses: statuses.read(),
-      channelId: channel.value, pingRole: ping.value || null, reminders: reminders.read(), closeMin: Number(close.value), duration: Number(duration.value), allowedRoles: allowed.read(),
+      title: title.value, description: desc.value, color: color.value, image: image.value, leaderId: leader.id, date: date.value, time: at.read(), roles: roles.read(), statuses: statuses.read(),
+      channelId: channel.value, pingRole: ping.value || null, reminders: reminders.read(), closeMin: close.read(), duration: duration.read(), allowedRoles: allowed.read(),
       deniedRoles: denied.read(), thread: thread.checked, discordEvent: discordEvent.checked, voiceId: voice.value || null,
     };
     if (series) {
-      Object.assign(body, { everyDays: Number(every.value), postDate: postDate.value, postTime: readHour(postAt), active: active.checked });
+      Object.assign(body, { everyDays: Number(every.value), postDate: postDate.value, postTime: postAt.read(), active: active.checked });
       await api(mode === 'series-new' ? 'POST' : 'PUT', mode === 'series-new' ? '/series' : `/series/${id}`, body);
       toast('Đã lưu lịch lặp.');
       go('#/series');

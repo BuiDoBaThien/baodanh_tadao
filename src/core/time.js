@@ -1,8 +1,6 @@
 import { DateTime } from 'luxon';
 
 const WEEKDAYS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
-const TIMES = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '18:30', '19:00',
-  '19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30', '23:00', '23:30', '00:00'];
 
 export const stripAccents = (s) => s.toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '');
 export const nowIn = (tz, now = Date.now()) => DateTime.fromMillis(now, { zone: tz });
@@ -29,10 +27,40 @@ function partOfDay(t) {
   return h < 18 ? 'chiều' : 'tối';
 }
 
-export function timeOptions(selected) {
-  const list = [...TIMES];
-  if (selected && !list.includes(selected)) list.unshift(selected);
-  return list.map((t) => ({ label: `${t} (${t === '00:00' ? 'rạng sáng ngày đã chọn' : partOfDay(t)})`, value: t, default: t === selected }));
+/** Bước 1 chọn giờ: 00 → 23. */
+export function hourOptions(selected) {
+  const hh = selected?.slice(0, 2);
+  return Array.from({ length: 24 }, (_, n) => {
+    const h = String(n).padStart(2, '0');
+    return { label: `${h} giờ (${partOfDay(`${h}:00`)})`, value: `h:${h}`, default: h === hh };
+  });
+}
+
+/** Bước 2 chọn phút của giờ vừa chọn, cách nhau 5 phút. */
+export function minuteOptions(hour, selected) {
+  const list = Array.from({ length: 12 }, (_, n) => `${hour}:${String(n * 5).padStart(2, '0')}`);
+  if (selected?.startsWith(`${hour}:`) && !list.includes(selected)) list.push(selected);
+  return [
+    { label: 'Chọn giờ khác', value: 'back', emoji: '↩️' },
+    ...list.sort().map((t) => ({ label: t, value: t, default: t === selected })),
+  ];
+}
+
+const UNITS = { ngay: 1440, d: 1440, tuan: 10080, w: 10080, gio: 60, g: 60, h: 60, tieng: 60, phut: 1, p: 1, m: 1 };
+/** Đọc "2 ngày", "1 ngày 6 tiếng", "3h", "1h30", "90 phút" thành số phút. Thiếu đơn vị thì trả về null. */
+export function parseDuration(input) {
+  let s = stripAccents(String(input)).replace(/,/g, '.').trim();
+  if (!s) return null;
+  s = s.replace(/(\d+)\s*(?:h|g|gio|tieng)\s*(\d{1,2})\s*$/, '$1h $2p');
+  let total = 0;
+  let found = false;
+  const rest = s.replace(/(\d+(?:\.\d+)?)\s*(ngay|tuan|gio|tieng|phut|d|w|g|h|p|m)\b/g, (_, n, unit) => {
+    total += Number(n) * UNITS[unit];
+    found = true;
+    return ' ';
+  });
+  if (!found || /\d/.test(rest)) return null;
+  return Math.round(total);
 }
 
 /** Mốc thời gian theo giây Unix, hoặc null nếu chưa đủ ngày/giờ. */

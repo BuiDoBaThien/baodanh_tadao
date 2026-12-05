@@ -149,6 +149,8 @@ input[type=checkbox] { width: 19px; height: 19px; min-height: 0; accent-color: v
 input[type=color] { padding: 4px; }
 textarea { resize: vertical; min-height: 92px; }
 summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stack.tight { gap: 8px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: end; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px; }
 .check { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); border-radius: 8px; font-weight: 500; cursor: pointer; }

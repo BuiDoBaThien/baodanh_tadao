@@ -14,7 +14,7 @@ import { toCsv } from '../handlers/manage.js';
 import { ZONES } from '../handlers/settings.js';
 import { blankEvent, checkChannel, createAndPost, eventFields, saveEdit } from '../publish.js';
 import { spawnNext } from '../scheduler.js';
-import { REMINDERS } from '../ui/draft.js';
+import { CLOSES, DURATIONS, MAX_CLOSE, MAX_DURATION, REMINDERS } from '../ui/draft.js';
 import { authorizeUrl, fetchProfile, inviteUrl } from './oauth.js';
 import { readEvent, readReminders, readRepeat, readRoles, readSeries } from './validate.js';
 
@@ -261,7 +261,7 @@ export function startWeb(ctx, { port, host, url, clientSecret, fetchFn }) {
     return {
       user: { id: member.id, name: member.displayName, avatar: avatar(member) }, admin: me.admin,
       guild: { id: guild.id, name: guild.name, icon: guild.iconURL?.({ size: 64, extension: 'webp' }) ?? null },
-      tz: s.tz, zones: ZONES, reminderChoices: REMINDERS, blank: { ...blankEvent(), reminders: s.reminders, channelId: s.channelId, allowedRoles: s.allowedRoles },
+      tz: s.tz, zones: ZONES, reminderChoices: REMINDERS, closes: CLOSES, durations: DURATIONS, maxClose: MAX_CLOSE, maxDuration: MAX_DURATION, blank: { ...blankEvent(), reminders: s.reminders, channelId: s.channelId, allowedRoles: s.allowedRoles },
       memberIntent: service.hasMemberIntent(),
       channels: channels.filter((c) => POSTABLE.includes(c.type) && viewable(c)).map((c) => ({ id: c.id, name: c.name })),
       voices: channels.filter((c) => c.isVoiceBased?.() && viewable(c)).map((c) => ({ id: c.id, name: c.name })),

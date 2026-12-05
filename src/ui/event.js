@@ -96,15 +96,15 @@ function eventButtons(event, signups) {
   const roster = buildRoster(event, signups);
   const rows = [];
   if (phase === 'open') {
+    const leave = { label: 'Rút báo danh', value: 'leave', description: 'Xoá tên bạn khỏi sự kiện này', emoji: '🚪' };
     rows.push(event.roles.length === 1
-      ? row(btn(`e:role:${id}:${event.roles[0].id}`, event.roles[0].name, { emoji: event.roles[0].emoji, style: 'Success' }))
-      : row(select(`e:pick:${id}`, 'Chọn phái / vai trò để báo danh', roster.roles.map(roleOption(event)))));
+      ? row(btn(`e:role:${id}:${event.roles[0].id}`, event.roles[0].name, { emoji: event.roles[0].emoji, style: 'Success' }), btn(`e:leave:${id}`, 'Rút báo danh', { emoji: '🚪' }))
+      : row(select(`e:pick:${id}`, 'Chọn phái để báo danh (chọn lại để đổi)', [...roster.roles.map(roleOption(event)), leave])));
   }
   const statuses = phase === 'open' ? event.statuses : ['late', 'no'].map((k) => statusOf(event, k));
-  if (statuses.length) rows.push(row(...statuses.map((s) => btn(`e:st:${id}:${s.key}`, s.label, { emoji: s.emoji }))));
-  rows.push(row(
-    btn(`e:me:${id}`, 'Đăng ký của tôi', { emoji: '👤', style: 'Primary' }),
-    btn(`e:mg:${id}`, 'Quản lý', { emoji: '⚙️' }),
-  ));
+  const buttons = statuses.map((s) => btn(`e:st:${id}:${s.key}`, s.label, { emoji: s.emoji }));
+  const manage = btn(`e:mg:${id}`, 'Quản lý', { emoji: '⚙️' });
+  if (buttons.length < 5) rows.push(row(...buttons, manage));
+  else rows.push(row(...buttons), row(manage));
   return rows;
 }

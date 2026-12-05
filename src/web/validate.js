@@ -3,7 +3,7 @@ import { newId, parseRoles, takeEmoji } from '../core/roles.js';
 import { MAX_STATUSES, STATUS } from '../core/status.js';
 import { toUnix } from '../core/time.js';
 import { DEFAULT_COLOR } from '../publish.js';
-import { REMINDERS } from '../ui/draft.js';
+import { MAX_CLOSE, MAX_DURATION, REMINDERS } from '../ui/draft.js';
 
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 const int = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max ? v : null);
@@ -61,10 +61,10 @@ export function readEvent(body, { tz, guild, old = null, now = Date.now() }) {
   const start = validDay(body.date, body.time, tz);
   if (!start) errors.push('Chưa chọn ngày giờ hợp lệ.');
   else if (start * 1000 <= now && start !== old?.start) errors.push('Giờ bắt đầu phải ở tương lai.');
-  const duration = int(body.duration, 10, 1440);
-  if (duration === null) errors.push('Thời lượng phải từ 10 phút đến 24 giờ.');
-  const closeMin = int(body.closeMin, 0, 10080);
-  if (closeMin === null) errors.push('Thời điểm khoá sổ không hợp lệ.');
+  const duration = int(body.duration, 10, MAX_DURATION);
+  if (duration === null) errors.push('Thời lượng phải từ 10 phút đến 7 ngày.');
+  const closeMin = int(body.closeMin, 0, MAX_CLOSE);
+  if (closeMin === null) errors.push('Khoá sổ phải từ 0 đến 30 ngày trước giờ bắt đầu.');
   const channelId = text(body.channelId);
   if (!channelId) errors.push('Chưa chọn kênh đăng.');
   const color = text(body.color) || DEFAULT_COLOR;
